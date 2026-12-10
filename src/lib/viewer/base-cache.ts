@@ -12,7 +12,7 @@ import type { ViewerDocument } from "./types";
  * Peu d'entrées : chaque canvas pèse plusieurs dizaines de Mo à la résolution
  * d'un casque.
  */
-const MAX_ENTRIES = 8;
+const MAX_ENTRIES = 12;
 
 export interface BaseRender {
   canvas: HTMLCanvasElement;

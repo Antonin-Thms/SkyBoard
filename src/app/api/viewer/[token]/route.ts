@@ -100,9 +100,10 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/viewer/[toke
   const expiresAt = Date.now() + VIEWER_URL_TTL * 1000;
   const urls = new Map<string, string>();
   const annotations: Record<string, Stroke[]> = {};
+  const favorites = new Set<string>();
   if (docs.length) {
     // URLs signées et annotations en parallèle.
-    const [{ data: signed, error: signError }, { data: inkRows, error: inkError }] = await Promise.all([
+    const [{ data: signed, error: signError }, { data: inkRows, error: inkError }, { data: favRows, error: favError }] = await Promise.all([
       admin.storage.from(STORAGE_BUCKET).createSignedUrls(
         docs.map((d) => d.storage_path),
         VIEWER_URL_TTL,
@@ -116,8 +117,19 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/viewer/[toke
           "document_id",
           docs.map((d) => d.id),
         ),
+      // Favoris du pilote : préparés à l'avance par le viewer (swipe vertical en vol).
+      admin
+        .from("document_favorites")
+        .select("document_id")
+        .eq("user_id", cockpit.user_id)
+        .in(
+          "document_id",
+          docs.map((d) => d.id),
+        ),
     ]);
     if (inkError) logError("viewer.annotations", inkError);
+    if (favError) logError("viewer.favorites", favError);
+    for (const row of favRows ?? []) favorites.add(row.document_id);
     for (const row of inkRows ?? []) {
       const strokes = parseStrokes(row.strokes);
       if (strokes.length) annotations[pageKey(row.document_id, row.page)] = strokes;
@@ -142,6 +154,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/viewer/[toke
             pageCount: d.page_count,
             rotation: d.rotation,
             url,
+            ...(favorites.has(d.id) ? { favorite: true } : {}),
             ...rtbaRows(d.source, linkedRtba),
           },
         ]

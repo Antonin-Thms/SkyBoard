@@ -9,6 +9,7 @@ import { createAnonClient } from "@/lib/supabase/anon";
 import { connectCockpit, type LinkStatus } from "@/lib/sync/cockpit-link";
 import { clampView, IDENTITY_VIEW } from "@/lib/gestures/transform";
 import type { PageRef } from "@/lib/viewer/base-cache";
+import type { ViewerDocument } from "@/lib/viewer/types";
 import { clampPage } from "@/lib/viewer/fit";
 import { prefetchDocuments } from "@/lib/viewer/doc-cache";
 import { pruneDocumentSources } from "@/lib/viewer/sources";
@@ -190,16 +191,35 @@ export function ViewerApp({ token, channel, options }: ViewerAppProps) {
   // Seuls le document et la page comptent (pas le zoom ni le curseur).
   const currentDoc = current?.doc ?? null;
   const currentPage = current?.page ?? 1;
+  // Dernière page vue de chaque document : la remote y revient quand on
+  // change de document ou de favori, c'est donc elle qu'on pré-rend.
+  const [lastPages, setLastPages] = useState<ReadonlyMap<string, number>>(new Map());
+  if (currentDoc && lastPages.get(currentDoc.id) !== currentPage) {
+    setLastPages(new Map(lastPages).set(currentDoc.id, currentPage));
+  }
   const neighbors = useMemo(() => {
     if (!currentDoc) return [];
     const refs: PageRef[] = [];
+    const add = (doc: ViewerDocument) => {
+      if (doc.id !== currentDoc.id && !refs.some((r) => r.doc.id === doc.id)) {
+        const page = Math.min(doc.pageCount, Math.max(1, lastPages.get(doc.id) ?? 1));
+        refs.push({ doc, page, rotation: doc.rotation });
+      }
+    };
+    const n = documents.length;
     const index = documents.findIndex((d) => d.id === currentDoc.id);
-    if (documents.length > 1) {
-      // Swipes enchaînés : on prépare aussi les documents à deux crans.
-      for (const delta of [1, -1, 2, -2]) {
-        const doc = documents[(((index + delta) % documents.length) + documents.length) % documents.length];
-        if (doc.id !== currentDoc.id && !refs.some((r) => r.doc.id === doc.id)) {
-          refs.push({ doc, page: 1, rotation: doc.rotation });
+    const at = (i: number) => documents[((i % n) + n) % n];
+    // Swipes enchaînés : documents à un et deux crans.
+    if (n > 1) for (const delta of [1, -1, 2, -2]) add(at(index + delta));
+    // Favoris (swipe vertical en vol) : les deux suivants et les deux
+    // précédents dans l'ordre des documents, comme les parcourt la remote.
+    for (const dir of [1, -1]) {
+      let found = 0;
+      for (let k = 1; k < n && found < 2; k++) {
+        const doc = at(index + dir * k);
+        if (doc.favorite && doc.id !== currentDoc.id) {
+          add(doc);
+          found++;
         }
       }
     }
@@ -210,7 +230,7 @@ export function ViewerApp({ token, channel, options }: ViewerAppProps) {
       }
     }
     return refs;
-  }, [currentDoc, currentPage, documents]);
+  }, [currentDoc, currentPage, documents, lastPages]);
 
   // Navigation clavier : uniquement pour tester sur PC (aucune interaction requise dans le casque).
   useEffect(() => {
