@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { smoothingAlpha, smoothView } from "./smoothing";
+import { adaptiveTau, ArrivalRate, MAX_ADAPTIVE_TAU_MS, smoothingAlpha, smoothView } from "./smoothing";
 
 const TAU = 70;
 
@@ -52,5 +52,30 @@ describe("smoothView", () => {
     const steps = positions.slice(1).map((p, i) => p - positions[i]);
     expect(Math.max(...steps)).toBeLessThan(0.01);
     expect(Math.min(...steps)).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("lissage adapté à la cadence des états", () => {
+  it("reste réactif quand les états arrivent régulièrement (liaison directe ~30/s)", () => {
+    const rate = new ArrivalRate();
+    for (let t = 0; t <= 1000; t += 33) rate.note(t);
+    expect(adaptiveTau(35, rate.interval)).toBe(35);
+  });
+
+  it("s'étale quand les états arrivent par à-coups (Internet), sans dépasser le plafond", () => {
+    const rate = new ArrivalRate();
+    // Paquets : un état toutes les ~120 ms.
+    for (let t = 0; t <= 2000; t += 120) rate.note(t);
+    const tau = adaptiveTau(35, rate.interval);
+    expect(tau).toBeGreaterThan(80);
+    expect(tau).toBeLessThanOrEqual(MAX_ADAPTIVE_TAU_MS);
+  });
+
+  it("une pause entre deux gestes n'est pas comptée comme une cadence", () => {
+    const rate = new ArrivalRate();
+    for (let t = 0; t <= 300; t += 33) rate.note(t);
+    rate.note(5_000);
+    rate.note(5_033);
+    expect(adaptiveTau(35, rate.interval)).toBe(35);
   });
 });

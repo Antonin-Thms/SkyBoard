@@ -48,3 +48,43 @@ export function smoothPoint(
   const done = Math.abs(target.x - x) < PAN_EPSILON && Math.abs(target.y - y) < PAN_EPSILON;
   return { point: done ? { ...target } : { x, y }, done };
 }
+
+/** Au-delà de cet écart entre deux états, c'est un nouveau geste : pas une cadence. */
+const GESTURE_GAP_MS = 400;
+/** Lissage maximal : même très saccadés, les états ne sont pas suivis plus mollement. */
+export const MAX_ADAPTIVE_TAU_MS = 140;
+
+/**
+ * Cadence d'arrivée des états (moyenne glissante de l'écart entre deux
+ * états d'un même geste). Sur la liaison directe, les états arrivent
+ * régulièrement (~30/s) ; par Internet ils arrivent souvent par paquets.
+ */
+export class ArrivalRate {
+  private last = Number.NEGATIVE_INFINITY;
+  private avg: number | null = null;
+
+  /** Note l'arrivée d'un état à `now` (ms). */
+  note(now: number): void {
+    const gap = now - this.last;
+    this.last = now;
+    if (gap > GESTURE_GAP_MS || gap < 0) return;
+    // Écarts plus longs que la moyenne pris en compte plus vite (paquets).
+    const k = this.avg === null ? 1 : gap > this.avg ? 0.4 : 0.15;
+    this.avg = this.avg === null ? gap : this.avg + (gap - this.avg) * k;
+  }
+
+  /** Écart moyen entre deux états (ms), ou null si pas encore mesuré. */
+  get interval(): number | null {
+    return this.avg;
+  }
+}
+
+/**
+ * Constante de lissage adaptée à la cadence des états : réactive quand ils
+ * arrivent régulièrement, plus étalée quand ils arrivent par à-coups, pour
+ * que le mouvement glisse d'un état au suivant au lieu de sauter.
+ */
+export function adaptiveTau(baseTauMs: number, intervalMs: number | null): number {
+  if (intervalMs === null) return baseTauMs;
+  return Math.min(MAX_ADAPTIVE_TAU_MS, Math.max(baseTauMs, intervalMs * 0.8));
+}

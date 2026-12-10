@@ -4,10 +4,13 @@ import { useEffect, useRef } from "react";
 import { SMOOTHING_TAU_MS } from "@/lib/gestures/constants";
 import { IDENTITY_VIEW, type ViewTransform } from "@/lib/gestures/transform";
 import type { NormalizedPoint } from "@/lib/sync/protocol";
-import { smoothPoint, smoothView } from "@/lib/viewer/smoothing";
+import { adaptiveTau, ArrivalRate, smoothPoint, smoothView } from "@/lib/viewer/smoothing";
 
-/** Délai max entre deux images si requestAnimationFrame ne répond pas. */
-const FALLBACK_FRAME_MS = 100;
+/**
+ * Délai max entre deux images si requestAnimationFrame ne répond pas ou est
+ * ralenti (page rendue hors écran, comme dans OpenKneeboard) : ~60 images/s.
+ */
+const FALLBACK_FRAME_MS = 16;
 
 export interface SmoothedFrame {
   view: ViewTransform;
@@ -32,6 +35,8 @@ export function useSmoothedView(
   const raf = useRef<{ frame: number; timer: ReturnType<typeof setTimeout> } | null>(null);
   const lastT = useRef(0);
   const lastSnapKey = useRef<string | null>(null);
+  /** Cadence d'arrivée des états : règle le lissage (directe régulière / Internet par à-coups). */
+  const arrivals = useRef(new ArrivalRate());
 
   useEffect(() => {
     applyRef.current = apply;
@@ -41,6 +46,7 @@ export function useSmoothedView(
 
   useEffect(() => {
     targetRef.current = { view: target, cursor };
+    arrivals.current.note(performance.now());
 
     if (lastSnapKey.current !== snapKey) {
       lastSnapKey.current = snapKey;
@@ -75,11 +81,12 @@ export function useSmoothedView(
       const dt = now - lastT.current;
       lastT.current = now;
       const t = targetRef.current;
-      const v = smoothView(display.current.view, t.view, dt, SMOOTHING_TAU_MS);
+      const tau = adaptiveTau(SMOOTHING_TAU_MS, arrivals.current.interval);
+      const v = smoothView(display.current.view, t.view, dt, tau);
       let cursorDone = true;
       let nextCursor = display.current.cursor;
       if (t.cursor && nextCursor) {
-        const c = smoothPoint(nextCursor, t.cursor, dt, SMOOTHING_TAU_MS / 2);
+        const c = smoothPoint(nextCursor, t.cursor, dt, tau / 2);
         nextCursor = c.point;
         cursorDone = c.done;
       }

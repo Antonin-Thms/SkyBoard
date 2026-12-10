@@ -122,8 +122,9 @@ export function ViewerApp({ token, channel, options }: ViewerAppProps) {
       if (!latest || state.seq > latest.seq) latest = state;
       if (frame === undefined) {
         frame = requestAnimationFrame(flush);
-        // Secours si requestAnimationFrame est suspendu (onglet masqué).
-        timer = setTimeout(flush, 50);
+        // Secours si requestAnimationFrame est suspendu ou ralenti (onglet
+        // masqué, page rendue hors écran dans OpenKneeboard).
+        timer = setTimeout(flush, 16);
       }
     };
     // Liaison directe avec la remote (réseau local) : mêmes états, en quelques ms.
