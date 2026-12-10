@@ -40,6 +40,11 @@ export interface ViewState {
   inkArmed?: boolean;
   /** Planche RTBA : slot T0 réglé en vol (et chiffre en cours de réglage) */
   slot?: RtbaSlot;
+  /**
+   * Doigt posé pendant un zoom / déplacement : le viewer attend qu'il se lève
+   * pour lancer le rendu haute résolution (qui bloque l'affichage un instant).
+   */
+  touching?: boolean;
 }
 
 export const INITIAL_VIEW_STATE: ViewState = {
@@ -106,6 +111,7 @@ export function parseViewState(value: unknown, now: number = Date.now()): ViewSt
     ...(v.pen === true ? { pen: true } : {}),
     ...(v.pen === true && v.inkArmed === true ? { inkArmed: true } : {}),
     ...(parseSlot(v.slot) ? { slot: parseSlot(v.slot)! } : {}),
+    ...(v.touching === true ? { touching: true } : {}),
   };
 }
 

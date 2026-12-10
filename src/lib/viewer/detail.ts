@@ -15,6 +15,12 @@ export const DETAIL_MIN_ZOOM = 1.15;
 export const DETAIL_MARGIN = 0.35;
 /** Délai de stabilité du zoom / déplacement avant le rendu haute résolution (ms). */
 export const DETAIL_DEBOUNCE_MS = 200;
+/**
+ * Même délai, doigt encore posé sur la remote : le rendu bloque l'affichage
+ * 100 à 250 ms, il ne doit pas tomber pendant un geste. Le délai reste borné
+ * au cas où la remote se coupe avant d'avoir signalé la fin du geste.
+ */
+export const DETAIL_TOUCHING_DEBOUNCE_MS = 1500;
 /** On garde une tuile tant que sa résolution vaut au moins cette fraction de l'idéal. */
 export const DETAIL_MIN_RESOLUTION_RATIO = 0.85;
 

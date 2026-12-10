@@ -288,6 +288,7 @@ export function ViewerApp({ token, channel, options }: ViewerAppProps) {
           cursorMode={view?.pen ? (view.inkArmed ? "ink" : "aim") : "default"}
           dim={view?.night === true}
           strokes={pageStrokes}
+          touching={view?.touching === true}
           slot={view?.slot?.docId === current.doc.id ? view.slot : null}
           onError={handleRenderError}
           neighbors={neighbors}

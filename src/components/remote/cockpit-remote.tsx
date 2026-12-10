@@ -128,7 +128,7 @@ export function CockpitRemote({
     for (const action of actions) {
       switch (action.type) {
         case "view":
-          next = { ...next, ...action.view };
+          next = { ...next, ...action.view, touching: true };
           changed = true;
           break;
         case "cursor": {
@@ -211,6 +211,12 @@ export function CockpitRemote({
           break;
         case "end":
           end = true;
+          // Doigts levés : le viewer peut rendre la zone zoomée en détail.
+          if (next.touching) {
+            next = { ...next };
+            delete next.touching;
+            changed = true;
+          }
           break;
       }
     }

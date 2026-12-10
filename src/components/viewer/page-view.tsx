@@ -8,6 +8,7 @@ import type { ViewTransform } from "@/lib/gestures/transform";
 import type { NormalizedPoint } from "@/lib/sync/protocol";
 import {
   DETAIL_DEBOUNCE_MS,
+  DETAIL_TOUCHING_DEBOUNCE_MS,
   DETAIL_MARGIN,
   DETAIL_MIN_ZOOM,
   expandRect,
@@ -51,6 +52,8 @@ interface PageViewProps {
   slot?: RtbaSlot | null;
   /** Pages probablement affichées ensuite (documents voisins) : pré-rendues en arrière-plan */
   neighbors?: PageRef[];
+  /** Doigt posé sur la remote (zoom / déplacement en cours) : pas de rendu de détail */
+  touching?: boolean;
 }
 
 const NO_STROKES: Stroke[] = [];
@@ -85,12 +88,13 @@ export function PageView({
   slot = null,
   onError,
   neighbors,
+  touching = false,
 }: PageViewProps) {
   const errorTexts = useT().viewer.errors;
   const rtbaWaypoint = useT().documents.create.colWaypoint;
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const detailRef = useRef<HTMLCanvasElement>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
   const container = useElementSize(containerRef);
@@ -213,9 +217,13 @@ export function PageView({
         const el = detailRef.current;
         if (cancelled || !el) return;
 
-        blit(rendered.canvas, el);
-        // Libère tout de suite le canvas hors écran (mémoire prise à DCS).
-        rendered.canvas.width = rendered.canvas.height = 0;
+        // Le canvas rendu est inséré tel quel (pas de copie : à fort zoom il
+        // pèse plusieurs millions de pixels) ; l'ancien est libéré tout de
+        // suite (mémoire prise à DCS).
+        rendered.canvas.className = "block h-full w-full";
+        const old = el.firstElementChild as HTMLCanvasElement | null;
+        el.replaceChildren(rendered.canvas);
+        if (old) old.width = old.height = 0;
         Object.assign(el.style, {
           display: "block",
           left: `${rect.x * 100}%`,
@@ -227,14 +235,14 @@ export function PageView({
       })().catch((err: unknown) => {
         if (!cancelled && !isCancellation(err)) hideDetail();
       });
-    }, DETAIL_DEBOUNCE_MS);
+    }, touching ? DETAIL_TOUCHING_DEBOUNCE_MS : DETAIL_DEBOUNCE_MS);
 
     return () => {
       cancelled = true;
       clearTimeout(timer);
       cancelRender?.();
     };
-  }, [view, displaySize, container, docId, page, rotation, pageKey, shownKey]);
+  }, [view, touching, displaySize, container, docId, page, rotation, pageKey, shownKey]);
 
   // 2. Transformation écrite directement dans le DOM (appelé à chaque frame).
   const width = displaySize?.width ?? 0;
@@ -276,7 +284,7 @@ export function PageView({
         style={displaySize ?? { width: 0, height: 0 }}
       >
         <canvas ref={canvasRef} className="block h-full w-full" />
-        <canvas ref={detailRef} className="absolute" style={{ display: "none" }} />
+        <div ref={detailRef} className="absolute" style={{ display: "none" }} />
         {/* Annotations : seulement une fois la page affichée (même taille, même repère). */}
         {displaySize && shownKey === pageKey && (
           <>

@@ -31,6 +31,11 @@ describe("parseViewState", () => {
     expect(parseViewState({ ...valid, night: "oui" })).toEqual({ ...valid, cursor: null });
   });
 
+  it("transmet le doigt posé seulement s'il est signalé", () => {
+    expect(parseViewState({ ...valid, touching: true })?.touching).toBe(true);
+    expect(parseViewState({ ...valid, touching: 1 })).toEqual({ ...valid, cursor: null });
+  });
+
   it("rejette les valeurs démesurées d'un message forgé", () => {
     const now = 1_700_000_000_000;
     // Un seq très en avance ferait ignorer tous les états légitimes suivants.
