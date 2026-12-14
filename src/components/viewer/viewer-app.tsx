@@ -209,17 +209,17 @@ export function ViewerApp({ token, channel, options }: ViewerAppProps) {
     const n = documents.length;
     const index = documents.findIndex((d) => d.id === currentDoc.id);
     const at = (i: number) => documents[((i % n) + n) % n];
-    // Swipes enchaînés : documents à un et deux crans.
-    if (n > 1) for (const delta of [1, -1, 2, -2]) add(at(index + delta));
-    // Favoris (swipe vertical en vol) : les deux suivants et les deux
-    // précédents dans l'ordre des documents, comme les parcourt la remote.
+    // Peu de voisins : chaque pré-rendu ouvre un document (mémoire du worker
+    // pdf.js) et garde un canvas à la résolution du casque, pris à DCS.
+    if (n > 1) for (const delta of [1, -1]) add(at(index + delta));
+    // Favoris (swipe vertical en vol) : le suivant et le précédent dans
+    // l'ordre des documents, comme les parcourt la remote.
     for (const dir of [1, -1]) {
-      let found = 0;
-      for (let k = 1; k < n && found < 2; k++) {
+      for (let k = 1; k < n; k++) {
         const doc = at(index + dir * k);
         if (doc.favorite && doc.id !== currentDoc.id) {
           add(doc);
-          found++;
+          break;
         }
       }
     }

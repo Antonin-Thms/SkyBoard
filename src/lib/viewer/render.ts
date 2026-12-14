@@ -53,10 +53,11 @@ export async function renderRegion(
   rect: PageRect = { x: 0, y: 0, width: 1, height: 1 },
   onCancel?: CancelHook,
   rotation: Rotation = 0,
+  maxPixels: number = MAX_CANVAS_PIXELS,
 ): Promise<RenderedPage> {
   const natural = await naturalSize(source, page, rotation);
   const region = { width: natural.width * rect.width, height: natural.height * rect.height };
-  const s = capRenderScale(region, scale, MAX_CANVAS_PIXELS);
+  const s = capRenderScale(region, scale, maxPixels);
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(region.width * s));
   canvas.height = Math.max(1, Math.round(region.height * s));

@@ -10,6 +10,7 @@ import {
   DETAIL_DEBOUNCE_MS,
   DETAIL_TOUCHING_DEBOUNCE_MS,
   DETAIL_MARGIN,
+  DETAIL_MAX_PIXELS,
   DETAIL_MIN_ZOOM,
   expandRect,
   tileIsSufficient,
@@ -114,7 +115,15 @@ export function PageView({
 
   const hideDetail = () => {
     tileRef.current = null;
-    if (detailRef.current) detailRef.current.style.display = "none";
+    const el = detailRef.current;
+    if (!el) return;
+    el.style.display = "none";
+    // Libère la tuile masquée (plusieurs dizaines de Mo à fort zoom).
+    const old = el.firstElementChild as HTMLCanvasElement | null;
+    if (old) {
+      old.width = old.height = 0;
+      el.replaceChildren();
+    }
   };
 
   // 1. Rendu de base (instantané s'il a déjà été pré-rendu)
@@ -213,6 +222,7 @@ export function PageView({
           rect,
           (c) => (cancelRender = c),
           rotation,
+          DETAIL_MAX_PIXELS,
         );
         const el = detailRef.current;
         if (cancelled || !el) return;

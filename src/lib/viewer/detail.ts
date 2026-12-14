@@ -13,6 +13,8 @@ export interface PageRect {
 export const DETAIL_MIN_ZOOM = 1.15;
 /** Marge rendue autour de la zone visible (fraction de sa taille, de chaque côté). */
 export const DETAIL_MARGIN = 0.35;
+/** Plafond de pixels de la tuile (≈ 2900 × 2900, 32 Mo) : au-delà, elle est un peu moins nette. */
+export const DETAIL_MAX_PIXELS = 8_388_608;
 /** Délai de stabilité du zoom / déplacement avant le rendu haute résolution (ms). */
 export const DETAIL_DEBOUNCE_MS = 200;
 /**
