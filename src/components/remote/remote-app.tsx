@@ -114,6 +114,7 @@ export function RemoteApp({ cockpits, documents, folders, initialCockpitId, init
               <li>{t.help.favorites}</li>
               <li>{t.help.cursor}</li>
               <li>{fmt(t.help.pen, { s: holdSeconds })}</li>
+              <li>{t.help.pencil}</li>
             </ul>
           </li>
           <li>{t.help.status}</li>

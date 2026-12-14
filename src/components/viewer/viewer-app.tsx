@@ -285,7 +285,17 @@ export function ViewerApp({ token, channel, options }: ViewerAppProps) {
           rotation={current.rotation}
           view={current.transform}
           cursor={current.cursor}
-          cursorMode={view?.pen ? (view.inkArmed ? "ink" : "aim") : "default"}
+          cursorMode={
+            view?.stylus
+              ? view.stylus === "down"
+                ? "ink"
+                : "aim"
+              : view?.pen
+                ? view.inkArmed
+                  ? "ink"
+                  : "aim"
+                : "default"
+          }
           dim={view?.night === true}
           strokes={pageStrokes}
           touching={view?.touching === true}

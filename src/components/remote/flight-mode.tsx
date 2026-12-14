@@ -151,25 +151,51 @@ export function FlightMode({
       if (recognizer.activePointers === 0) stopPolling();
     };
 
+    // Apple Pencil (pointerType « pen ») : écrit directement, voir le reconnaisseur.
+    const isStylus = (e: PointerEvent) => e.pointerType === "pen";
+
     const onDown = (e: PointerEvent) => {
       e.preventDefault();
       // Début de geste : position relue une fois (rotation d'écran, barre d'adresse…).
       origin = el.getBoundingClientRect();
       el.setPointerCapture?.(e.pointerId);
+      if (isStylus(e)) {
+        emit(recognizer.stylusDown(e.pointerId, ...local(e)));
+        return;
+      }
       emit(recognizer.down(e.pointerId, ...local(e), e.timeStamp));
       pollTimer ??= setInterval(() => emit(recognizer.poll(performance.now())), 50);
     };
     const onMove = (e: PointerEvent) => {
+      if (isStylus(e)) {
+        // Trait : tous les points intermédiaires (le Pencil en donne jusqu'à
+        // 240 par seconde), pour une écriture fidèle. Survol : le dernier suffit.
+        const events = recognizer.stylusActive ? (e.getCoalescedEvents?.() ?? []) : [];
+        emit((events.length ? events : [e]).flatMap((c) => recognizer.stylusMove(e.pointerId, ...local(c))));
+        return;
+      }
       // Événements coalescés : on prend la position la plus récente.
       emit(recognizer.move(e.pointerId, ...local(e), e.timeStamp));
     };
     const onUp = (e: PointerEvent) => {
+      if (isStylus(e)) {
+        emit(recognizer.stylusUp(e.pointerId, ...local(e)));
+        return;
+      }
       emit(recognizer.up(e.pointerId, ...local(e), e.timeStamp));
       afterRelease();
     };
     const onCancel = (e: PointerEvent) => {
+      if (isStylus(e)) {
+        emit(recognizer.stylusCancel(e.pointerId));
+        return;
+      }
       emit(recognizer.cancel(e.pointerId));
       afterRelease();
+    };
+    // Pencil qui s'éloigne de l'écran (fin du survol) : curseur masqué.
+    const onLeave = (e: PointerEvent) => {
+      if (isStylus(e) && !recognizer.stylusActive) emit(recognizer.stylusCancel(e.pointerId));
     };
     // iOS : empêche défilement, zoom double tap, loupe et menu contextuel.
     const prevent = (e: Event) => e.preventDefault();
@@ -178,6 +204,7 @@ export function FlightMode({
     el.addEventListener("pointermove", onMove);
     el.addEventListener("pointerup", onUp);
     el.addEventListener("pointercancel", onCancel);
+    el.addEventListener("pointerleave", onLeave);
     el.addEventListener("touchstart", prevent, { passive: false });
     el.addEventListener("touchmove", prevent, { passive: false });
     el.addEventListener("contextmenu", prevent);
@@ -188,6 +215,7 @@ export function FlightMode({
       el.removeEventListener("pointermove", onMove);
       el.removeEventListener("pointerup", onUp);
       el.removeEventListener("pointercancel", onCancel);
+      el.removeEventListener("pointerleave", onLeave);
       el.removeEventListener("touchstart", prevent);
       el.removeEventListener("touchmove", prevent);
       el.removeEventListener("contextmenu", prevent);

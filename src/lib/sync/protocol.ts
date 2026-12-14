@@ -45,6 +45,8 @@ export interface ViewState {
    * pour lancer le rendu haute résolution (qui bloque l'affichage un instant).
    */
   touching?: boolean;
+  /** Apple Pencil : en survol (réticule dans le casque) ou posé (il écrit) */
+  stylus?: "hover" | "down";
 }
 
 export const INITIAL_VIEW_STATE: ViewState = {
@@ -112,6 +114,7 @@ export function parseViewState(value: unknown, now: number = Date.now()): ViewSt
     ...(v.pen === true && v.inkArmed === true ? { inkArmed: true } : {}),
     ...(parseSlot(v.slot) ? { slot: parseSlot(v.slot)! } : {}),
     ...(v.touching === true ? { touching: true } : {}),
+    ...(v.stylus === "hover" || v.stylus === "down" ? { stylus: v.stylus } : {}),
   };
 }
 

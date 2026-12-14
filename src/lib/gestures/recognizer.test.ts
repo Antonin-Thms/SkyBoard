@@ -21,6 +21,7 @@ function setup(initial: ViewTransform = IDENTITY_VIEW) {
   let t = 0;
   return {
     r,
+    run,
     get view() {
       return view;
     },
@@ -395,5 +396,56 @@ describe("appui long en mode action (planche RTBA)", () => {
     g.tick(500);
     g.drag(1, [500, 600], [505, 300]);
     expect(g.commands().filter((c) => c.type === "favorite")).toEqual([{ type: "favorite", delta: 1 }]);
+  });
+});
+
+describe("Apple Pencil", () => {
+  const strokeOf = (events: GestureAction[]) =>
+    events.filter((e) => e.type === "ink" || e.type === "stylus").map((e) => ("phase" in e ? e.phase : `stylus:${e.contact}`));
+
+  it("écrit dès qu'il touche, sans activer le crayon", () => {
+    const g = setup();
+    g.run(g.r.stylusDown(9, 100, 100));
+    g.run(g.r.stylusMove(9, 150, 120));
+    g.run(g.r.stylusUp(9, 200, 140));
+    expect(strokeOf(g.events)).toEqual(["stylus:down", "start", "move", "move", "end", "stylus:null"]);
+    expect(g.r.pen).toBe(false);
+    expect(g.events.at(-1)).toEqual({ type: "end" });
+  });
+
+  it("survol : curseur sans trait, masqué quand il s'éloigne", () => {
+    const g = setup();
+    g.run(g.r.stylusMove(9, 100, 100));
+    g.run(g.r.stylusMove(9, 120, 100));
+    expect(strokeOf(g.events)).toEqual(["stylus:hover"]);
+    expect(g.events.filter((e) => e.type === "cursor")).toHaveLength(2);
+    g.run(g.r.stylusCancel(9));
+    expect(strokeOf(g.events)).toEqual(["stylus:hover", "stylus:null"]);
+  });
+
+  it("ignore la paume posée pendant qu'il écrit, et l'abandonne s'il arrive après", () => {
+    const g = setup();
+    g.down(1, 500, 600); // paume
+    g.run(g.r.stylusDown(9, 100, 100));
+    g.move(1, 520, 650);
+    g.down(2, 700, 600);
+    g.run(g.r.stylusMove(9, 150, 100));
+    g.run(g.r.stylusUp(9, 150, 100));
+    g.up(1, 520, 650);
+    g.up(2, 700, 600);
+    expect(g.commands().filter((c) => c.type === "document" || c.type === "favorite" || c.type === "reset")).toEqual([]);
+    expect(strokeOf(g.events)).toEqual(["stylus:down", "start", "move", "move", "end", "stylus:null"]);
+  });
+
+  it("les doigts zooment toujours, et le tap à deux doigts annule son dernier trait", () => {
+    const g = setup();
+    g.run(g.r.stylusDown(9, 100, 100));
+    g.run(g.r.stylusUp(9, 120, 100));
+    g.down(1, 400, 400);
+    g.down(2, 600, 400);
+    g.tick(100);
+    g.up(1, 400, 400);
+    g.up(2, 600, 400);
+    expect(g.commands().filter((c) => c.type === "undo")).toEqual([{ type: "undo" }]);
   });
 });

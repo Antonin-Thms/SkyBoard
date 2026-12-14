@@ -133,7 +133,7 @@ export function CockpitRemote({
           break;
         case "cursor": {
           // Crayon actif : le curseur est toujours montré (on voit où l'on dessine).
-          const show = cursorEnabled || next.pen === true;
+          const show = cursorEnabled || next.pen === true || next.stylus !== undefined;
           const cursor = show ? action.point : null;
           if (cursor !== next.cursor) {
             next = { ...next, cursor };
@@ -165,6 +165,15 @@ export function CockpitRemote({
           } else {
             ink.cancel();
           }
+          break;
+        }
+        case "stylus": {
+          // Apple Pencil : le casque montre où il vise (survol) ou écrit (posé).
+          next = { ...next };
+          if (action.contact) next.stylus = action.contact;
+          else delete next.stylus;
+          changed = true;
+          immediate = immediate || action.contact !== "hover";
           break;
         }
         case "undo": {

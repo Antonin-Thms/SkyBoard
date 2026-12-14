@@ -22,6 +22,8 @@ export type GestureAction =
   | { type: "hold" }
   /** Crayon : annuler le dernier trait (tap à deux doigts) */
   | { type: "undo" }
+  /** Apple Pencil : survol de l'écran (iPad compatibles), pointe posée, ou hors de portée (null) */
+  | { type: "stylus"; contact: "hover" | "down" | null }
   /** Fin de geste (tous les doigts levés) : envoi final garanti */
   | { type: "end" };
 
@@ -89,6 +91,10 @@ export class GestureRecognizer {
   private armed: { x: number; y: number } | null = null;
   /** Appui long : crayon (défaut) ou action propre au document affiché */
   private holdMode: "pen" | "action" = "pen";
+  /** Apple Pencil : pointeur en contact (il écrit) ou en survol */
+  private stylus: { id: number; contact: boolean } | null = null;
+  /** Un Apple Pencil a servi : le tap à deux doigts annule aussi ses traits */
+  private stylusSeen = false;
 
   constructor(
     private surface: Size,
@@ -123,7 +129,81 @@ export class GestureRecognizer {
     this.penOn = on;
   }
 
+  // --- Apple Pencil ----------------------------------------------------
+  // Le stylet écrit directement, sans activer le crayon ni poser la pointe :
+  // il ne peut pas être un doigt qui veut zoomer ou changer de page. Tant
+  // qu'il touche l'écran, les doigts (paume posée) sont ignorés.
+
+  stylusDown(id: number, x: number, y: number): GestureAction[] {
+    this.stylusSeen = true;
+    const actions: GestureAction[] = [];
+    // Geste au doigt en cours (souvent la paume) : abandonné.
+    if (this.pointers.size > 0) {
+      if (this.mode === "ink") actions.push({ type: "ink", phase: "cancel" });
+      actions.push(...this.disarm());
+      this.pointers.clear();
+      this.mode = null;
+      this.pinchPrev = null;
+      this.holdConsumed = false;
+    }
+    this.stylus = { id, contact: true };
+    this.lastTap = null;
+    return [
+      ...actions,
+      { type: "stylus", contact: "down" },
+      this.cursorAt(x, y),
+      { type: "ink", phase: "start", point: this.pageAt(x, y) },
+    ];
+  }
+
+  /** Mouvement du stylet : trait s'il touche, sinon survol (curseur dans le casque). */
+  stylusMove(id: number, x: number, y: number): GestureAction[] {
+    const s = this.stylus;
+    if (s?.contact) {
+      if (s.id !== id) return [];
+      return [this.cursorAt(x, y), { type: "ink", phase: "move", point: this.pageAt(x, y) }];
+    }
+    // Survol : pas pendant un geste au doigt.
+    if (this.pointers.size > 0) return [];
+    const actions: GestureAction[] = s ? [] : [{ type: "stylus", contact: "hover" }];
+    this.stylus = { id, contact: false };
+    return [...actions, this.cursorAt(x, y)];
+  }
+
+  stylusUp(id: number, x: number, y: number): GestureAction[] {
+    const s = this.stylus;
+    if (!s?.contact || s.id !== id) return [];
+    this.stylus = null;
+    return [
+      { type: "ink", phase: "move", point: this.pageAt(x, y) },
+      { type: "ink", phase: "end" },
+      { type: "stylus", contact: null },
+      { type: "cursor", point: null },
+      { type: "end" },
+    ];
+  }
+
+  /** Stylet annulé par le système (contact) ou sorti de portée (survol). */
+  stylusCancel(id: number): GestureAction[] {
+    const s = this.stylus;
+    if (!s || s.id !== id) return [];
+    this.stylus = null;
+    return [
+      ...(s.contact ? [{ type: "ink", phase: "cancel" } as const] : []),
+      { type: "stylus", contact: null },
+      { type: "cursor", point: null },
+      { type: "end" },
+    ];
+  }
+
+  get stylusActive(): boolean {
+    return this.stylus?.contact === true;
+  }
+
   down(id: number, x: number, y: number, t: number): GestureAction[] {
+    if (this.stylus?.contact) return []; // stylet posé : la paume ne compte pas
+    const hover = this.stylus ? this.stylusCancel(this.stylus.id).slice(0, -1) : [];
+    if (hover.length) return [...hover, ...this.down(id, x, y, t)];
     if (this.pointers.size >= 2) return []; // 3e doigt et plus : ignorés
     this.pointers.set(id, { x, y, startX: x, startY: y, startT: t, maxMove: 0, stillX: x, stillY: y, stillT: t });
 
@@ -261,7 +341,7 @@ export class GestureRecognizer {
 
     // Tap à deux doigts (crayon actif) : annuler le dernier trait.
     if (
-      this.penOn &&
+      (this.penOn || this.stylusSeen) &&
       this.mode === "pinch" &&
       t - this.pinchStartT <= this.config.twoFingerTapMs &&
       [...this.pointers.values()].every((q) => q.maxMove <= this.config.tapSlopPx)
