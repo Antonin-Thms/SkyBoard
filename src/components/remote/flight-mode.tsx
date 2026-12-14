@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PageView } from "@/components/viewer/page-view";
+import type { Stroke } from "@/lib/annotations/model";
+import type { Rotation } from "@/lib/database.types";
+import type { NormalizedPoint } from "@/lib/sync/protocol";
+import type { Size } from "@/lib/viewer/fit";
+import type { ViewerDocument } from "@/lib/viewer/types";
 import type { DeviceKind } from "@/lib/device/kind";
 import { DEVICE_GESTURE_OVERRIDES, GESTURE_CONFIG } from "@/lib/gestures/constants";
 import { GestureRecognizer, type GestureAction } from "@/lib/gestures/recognizer";
@@ -37,6 +43,23 @@ interface FlightModeProps {
   };
   /** Appui long : crayon, ou réglage du slot sur une planche RTBA */
   holdMode: "pen" | "action";
+  /** Page du casque reproduite à l'écran (null : écran d'informations) */
+  mirror: MirrorPage | null;
+}
+
+/** Page affichée dans le casque, telle que la remote la reproduit. */
+export interface MirrorPage {
+  doc: ViewerDocument;
+  page: number;
+  rotation: Rotation;
+  view: ViewTransform;
+  strokes: Stroke[];
+  /** Trait en cours (relu à chaque image pendant l'écriture) */
+  liveStroke: () => Stroke | null;
+  /** Crayon au doigt : où il vise (le stylet, lui, se voit) */
+  cursor: NormalizedPoint | null;
+  cursorMode: "default" | "aim" | "ink";
+  touching: boolean;
 }
 
 const STATUS_TONE: Record<LinkStatus, StatusTone> = {
@@ -66,6 +89,7 @@ export function FlightMode({
   pen,
   info,
   holdMode,
+  mirror,
 }: FlightModeProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const config = { ...GESTURE_CONFIG, ...DEVICE_GESTURE_OVERRIDES[device] };
@@ -114,11 +138,34 @@ export function FlightMode({
     recognizerRef.current?.setHoldMode(holdMode);
   }, [holdMode]);
 
+  // Page reproduite : les gestes sont repérés sur la page telle qu'elle est
+  // affichée (centrée, ajustée à l'écran), comme dans le casque. Sans page,
+  // tout l'écran représente la page.
+  const pageSizeRef = useRef<Size | null>(null);
+  const relayoutRef = useRef<() => void>(() => {});
+  const onPageSize = useCallback((size: Size | null) => {
+    pageSizeRef.current = size;
+    relayoutRef.current();
+  }, []);
+  const hasMirror = mirror !== null;
+  useEffect(() => {
+    if (!hasMirror) onPageSize(null);
+  }, [hasMirror, onPageSize]);
+
   // Gestes : Pointer Events natifs, multi-touch.
   useEffect(() => {
     const el = surfaceRef.current;
     if (!el) return;
-    const size = () => ({ width: el.clientWidth || 1, height: el.clientHeight || 1 });
+    const geometry = () => {
+      const w = el.clientWidth || 1;
+      const h = el.clientHeight || 1;
+      const p = pageSizeRef.current;
+      return p && p.width > 0 && p.height > 0
+        ? { width: p.width, height: p.height, ox: (w - p.width) / 2, oy: (h - p.height) / 2 }
+        : { width: w, height: h, ox: 0, oy: 0 };
+    };
+    let geo = geometry();
+    const size = () => ({ width: geo.width, height: geo.height });
     const recognizer = new GestureRecognizer(
       size(),
       () => getViewRef.current(),
@@ -129,13 +176,18 @@ export function FlightMode({
     // Position de la surface mémorisée (pas de getBoundingClientRect, qui
     // force une mise en page, à chaque événement tactile).
     let origin = el.getBoundingClientRect();
-    const resize = new ResizeObserver(() => {
+    const relayout = () => {
+      geo = geometry();
       recognizer.setSurface(size());
+    };
+    relayoutRef.current = relayout;
+    const resize = new ResizeObserver(() => {
+      relayout();
       origin = el.getBoundingClientRect();
     });
     resize.observe(el);
 
-    const local = (e: PointerEvent) => [e.clientX - origin.left, e.clientY - origin.top] as const;
+    const local = (e: PointerEvent) => [e.clientX - origin.left - geo.ox, e.clientY - origin.top - geo.oy] as const;
     const emit = (actions: GestureAction[]) => {
       if (actions.length) onActionsRef.current(actions);
     };
@@ -209,6 +261,7 @@ export function FlightMode({
     el.addEventListener("touchmove", prevent, { passive: false });
     el.addEventListener("contextmenu", prevent);
     return () => {
+      relayoutRef.current = () => {};
       stopPolling();
       resize.disconnect();
       el.removeEventListener("pointerdown", onDown);
@@ -259,18 +312,26 @@ export function FlightMode({
       </div>
 
       <div ref={surfaceRef} className="relative flex-1 touch-none overflow-hidden">
+        {mirror && <MirrorView mirror={mirror} dim={night} onPageSize={onPageSize} />}
         {pen && <div className="pointer-events-none absolute inset-0 border-[3px] border-accent/80" />}
 
         <div
-          className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 px-6 text-center"
+          className={
+            mirror
+              ? // Page affichée : informations en bandeau discret, en haut.
+                "pointer-events-none absolute inset-x-0 top-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 px-3 text-center [&>p]:rounded-[2px] [&>p]:bg-black/65 [&>p]:px-2 [&>p]:py-0.5"
+              : "pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 px-6 text-center"
+          }
         >
           {pen && (
-            <p className="mb-2 flex items-center gap-2 text-lg font-semibold text-accent">
-              <PenLine size={22} strokeWidth={1.75} />
+            <p className={`flex items-center gap-2 font-semibold text-accent ${mirror ? "text-sm" : "mb-2 text-lg"}`}>
+              <PenLine size={mirror ? 16 : 22} strokeWidth={1.75} />
               {t.penActive}
             </p>
           )}
-          <p className={`max-w-full truncate text-slate-300 ${compact ? "text-base" : "text-lg"}`}>{info.docName ?? t.noDocument}</p>
+          {!mirror && (
+            <p className={`max-w-full truncate text-slate-300 ${compact ? "text-base" : "text-lg"}`}>{info.docName ?? t.noDocument}</p>
+          )}
           {info.docName && (
             <p className="numeric text-sm tracking-wider text-subtle">
               {fmt(t.pageInfo, { page: info.page, count: info.pageCount, zoom: info.zoom.toFixed(1) })}
@@ -278,7 +339,7 @@ export function FlightMode({
           )}
           {/* Planche RTBA : slot T0, chiffre en cours de réglage souligné */}
           {info.slot && (
-            <p className={`numeric mt-2 text-3xl tracking-[0.15em] ${info.slot.edit !== null ? "text-accent" : "text-slate-300"}`}>
+            <p className={`numeric tracking-[0.15em] ${mirror ? "text-xl" : "mt-2 text-3xl"} ${info.slot.edit !== null ? "text-accent" : "text-slate-300"}`}>
               {info.slot.digits.map((d, i) => (
                 <span key={i}>
                   <span className={info.slot?.edit === i ? "border-b-4 border-accent" : ""}>{d === EMPTY ? "_" : d}</span>
@@ -298,20 +359,72 @@ export function FlightMode({
           </p>
         </div>
 
-        <p
-          className="pointer-events-none absolute inset-x-0 bottom-3 px-6 text-center text-xs leading-relaxed text-subtle"
-        >
-          {info.slot?.edit !== null && info.slot
-            ? t.hintSlotEdit
-            : info.slot && !pen
-              ? fmt(t.hintSlot, { s: holdSeconds })
-              : pen
-            ? fmt(t.hintPen, { s: holdSeconds })
-            : compact
-              ? t.hintCompact
-              : fmt(t.hint, { s: holdSeconds })}
-        </p>
+        {/* Aide : masquée quand la page est affichée (elle cacherait le bas de la page). */}
+        {!mirror && (
+          <p className="pointer-events-none absolute inset-x-0 bottom-3 px-6 text-center text-xs leading-relaxed text-subtle">
+            {info.slot?.edit !== null && info.slot
+              ? t.hintSlotEdit
+              : info.slot && !pen
+                ? fmt(t.hintSlot, { s: holdSeconds })
+                : pen
+                  ? fmt(t.hintPen, { s: holdSeconds })
+                  : compact
+                    ? t.hintCompact
+                    : fmt(t.hint, { s: holdSeconds })}
+          </p>
+        )}
       </div>
     </div>
+  );
+}
+
+/**
+ * Page du casque reproduite sur la remote : même rendu que le viewer (zoom,
+ * déplacement, annotations), avec le trait en cours relu à chaque image.
+ */
+function MirrorView({
+  mirror,
+  dim,
+  onPageSize,
+}: {
+  mirror: MirrorPage;
+  dim: boolean;
+  onPageSize: (size: Size | null) => void;
+}) {
+  const [live, setLive] = useState<Stroke | null>(null);
+  const { liveStroke } = mirror;
+  useEffect(() => {
+    let frame = 0;
+    let seen: { id: string; n: number } | null = null;
+    const tick = () => {
+      const s = liveStroke();
+      const n = s?.points.length ?? 0;
+      if (s?.id !== seen?.id || n !== seen?.n) {
+        seen = s ? { id: s.id, n } : null;
+        setLive(s ? { ...s, points: [...s.points] } : null);
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [liveStroke]);
+
+  const strokes = useMemo(
+    () => (live ? [...mirror.strokes.filter((s) => s.id !== live.id), live] : mirror.strokes),
+    [live, mirror.strokes],
+  );
+  return (
+    <PageView
+      doc={mirror.doc}
+      page={mirror.page}
+      rotation={mirror.rotation}
+      view={mirror.view}
+      cursor={mirror.cursor}
+      cursorMode={mirror.cursorMode}
+      dim={dim}
+      strokes={strokes}
+      touching={mirror.touching}
+      onDisplaySize={onPageSize}
+    />
   );
 }

@@ -55,6 +55,8 @@ interface PageViewProps {
   neighbors?: PageRef[];
   /** Doigt posé sur la remote (zoom / déplacement en cours) : pas de rendu de détail */
   touching?: boolean;
+  /** Taille d'affichage de la page (zoom 1, centrée), dès qu'elle est connue */
+  onDisplaySize?: (size: Size | null) => void;
 }
 
 const NO_STROKES: Stroke[] = [];
@@ -90,6 +92,7 @@ export function PageView({
   onError,
   neighbors,
   touching = false,
+  onDisplaySize,
 }: PageViewProps) {
   const errorTexts = useT().viewer.errors;
   const rtbaWaypoint = useT().documents.create.colWaypoint;
@@ -253,6 +256,12 @@ export function PageView({
       cancelRender?.();
     };
   }, [view, touching, displaySize, container, docId, page, rotation, pageKey, shownKey]);
+
+  // Page affichée (sa taille, pour la remote qui y repère le stylet).
+  const shownSize = shownKey === pageKey ? displaySize : null;
+  useEffect(() => {
+    onDisplaySize?.(shownSize);
+  }, [onDisplaySize, shownSize]);
 
   // 2. Transformation écrite directement dans le DOM (appelé à chaque frame).
   const width = displaySize?.width ?? 0;

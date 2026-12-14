@@ -5,6 +5,7 @@ import { useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { setActiveFolder } from "@/app/(app)/cockpits/actions";
 import { useLocalStorage } from "@/hooks/use-local-storage";
 import { useInkSession } from "@/hooks/use-ink-session";
+import { useMirrorPage } from "@/hooks/use-mirror-page";
 import { useT } from "@/lib/i18n/client";
 import { useRemoteSync } from "@/hooks/use-remote-sync";
 import type { DeviceKind } from "@/lib/device/kind";
@@ -16,7 +17,7 @@ import type { RemoteCockpit, RemoteDocument } from "@/lib/remote/types";
 import type { ViewState } from "@/lib/sync/protocol";
 import { selectDocument, stepDocument, stepFavorite, stepPage } from "@/lib/sync/state";
 import { EMPTY, emptyDigits, SLOT_DIGITS, stepDigit } from "@/lib/rtba/model";
-import { FlightMode } from "./flight-mode";
+import { FlightMode, type MirrorPage } from "./flight-mode";
 import { InkEditor } from "./ink-editor";
 import { PrepMode } from "./prep-mode";
 import { folderOptions } from "@/components/ui/folder-options";
@@ -93,6 +94,10 @@ export function CockpitRemote({
   const [editing, setEditing] = useState(false);
   // Annotations (crayon du mode vol).
   const ink = useInkSession(sendInk);
+  // Mode vol : la page du casque est reproduite à l'écran (on voit où l'on écrit).
+  const mirrorPage = useMirrorPage(current, state.page, mode === "flight");
+  /** Page du trait en cours (il s'ajoute à la page reproduite une fois terminé). */
+  const inkPage = useRef<{ docId: string; page: number } | null>(null);
   const inkTarget = (s: ViewState) => {
     const doc = documents.find((d) => d.id === s.docId);
     return doc ? { docId: doc.id, page: s.page, rotation: doc.rotation } : null;
@@ -157,11 +162,16 @@ export function CockpitRemote({
         case "ink": {
           if (action.phase === "start") {
             const target = inkTarget(next);
-            if (target) ink.start(target, action.point);
+            if (target) {
+              ink.start(target, action.point);
+              inkPage.current = { docId: target.docId, page: target.page };
+            }
           } else if (action.phase === "move") {
             ink.addPoint(action.point);
           } else if (action.phase === "end") {
+            const stroke = ink.liveStroke();
             ink.end();
+            if (stroke && inkPage.current) mirrorPage.addStroke(inkPage.current.docId, inkPage.current.page, stroke);
           } else {
             ink.cancel();
           }
@@ -178,7 +188,8 @@ export function CockpitRemote({
         }
         case "undo": {
           const target = inkTarget(next);
-          if (target) ink.undo(target.docId, target.page);
+          const id = target ? ink.undo(target.docId, target.page) : null;
+          if (target && id) mirrorPage.removeStroke(target.docId, target.page, id);
           break;
         }
         case "hold": {
@@ -234,6 +245,24 @@ export function CockpitRemote({
     if (end) flush();
   };
 
+  const { zoom, panX, panY } = state;
+  const mirrorView = useMemo(() => ({ zoom, panX, panY }), [zoom, panX, panY]);
+  const mirror: MirrorPage | null =
+    mirrorPage.doc && current
+      ? {
+          doc: mirrorPage.doc,
+          page: Math.min(Math.max(1, state.page), current.pageCount),
+          rotation: current.rotation,
+          view: mirrorView,
+          strokes: mirrorPage.strokes,
+          liveStroke: ink.liveStroke,
+          // Crayon au doigt : réticule / point là où il vise (le Pencil, lui, se voit).
+          cursor: state.pen && !state.stylus ? (state.cursor ?? null) : null,
+          cursorMode: state.inkArmed ? "ink" : "aim",
+          touching: state.touching === true,
+        }
+      : null;
+
   if (mode === "flight") {
     return (
       <FlightMode
@@ -256,6 +285,7 @@ export function CockpitRemote({
           slot: current?.rtba ? (state.slot?.docId === current.id ? state.slot : { docId: current.id, digits: emptyDigits(), edit: null }) : null,
         }}
         holdMode={current?.rtba ? "action" : "pen"}
+        mirror={mirror}
       />
     );
   }
