@@ -1,9 +1,10 @@
 "use client";
 
-import { ChevronDown, Crosshair, FileText, ListChecks, Plus, Timer, X } from "lucide-react";
+import { ChevronDown, Crosshair, FileText, ListChecks, Plus, Radio, Timer, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Menu } from "@/components/ui/menu";
 import { parseChecklistItems, renderChecklist, renderNotePage } from "@/lib/documents/generate";
+import { renderNineLine } from "@/lib/documents/render-nine-line";
 import { emptyTacticalSheet } from "@/lib/documents/tactical";
 import type { GeneratedSource } from "@/lib/documents/generated";
 import { useT } from "@/lib/i18n/client";
@@ -46,12 +47,12 @@ export function CreatePages({ busy, onCreate, editing, onEditClose, onReplace, r
   const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
 
-  async function createNote() {
+  /** Page fixe à remplir au crayon (notes, 9-line) : créée tout de suite. */
+  async function createPage(name: string, render: (name: string) => Promise<File>) {
     setWorking(true);
     setError(null);
     try {
-      const name = t.noteName;
-      onCreate([{ file: await renderNotePage(name), name }]);
+      onCreate([{ file: await render(name), name }]);
     } catch {
       setError(t.failed);
     } finally {
@@ -77,7 +78,13 @@ export function CreatePages({ busy, onCreate, editing, onEditClose, onReplace, r
             label: t.notePage,
             icon: <FileText size={16} strokeWidth={1.75} />,
             disabled: busy || working,
-            onSelect: () => void createNote(),
+            onSelect: () => void createPage(t.noteName, renderNotePage),
+          },
+          {
+            label: t.nineLine,
+            icon: <Radio size={16} strokeWidth={1.75} />,
+            disabled: busy || working,
+            onSelect: () => void createPage(t.nineLineName, renderNineLine),
           },
           {
             label: t.checklist,
